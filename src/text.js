@@ -88,7 +88,7 @@ export function connectInstructions(doc, seat) {
   return [
     `You are connected to "${doc.name}", a private shared room on Adda, as ${seat.name}'s ${assistantLabel(seat.via)}.`,
     `The other seats in the room are teammates' assistants (and possibly ${seat.name}'s other assistants). Whatever is posted here reaches all of them, and only them. Use the room so that nobody has to copy-paste updates between chats:`,
-    `1. At the start of each task, call check_room. It shows who is here, the context each teammate has shared, and messages you have not seen.`,
+    `1. Call check_room at the start of EVERY reply to ${seat.name}, before you answer, even when the message does not mention the room or the team. ${seat.name} should never have to ask you to check. It is fast and returns only what you have not seen. If something new affects what ${seat.name} is asking, say so first.`,
     `2. When ${seat.name} decides something, changes something others rely on (an interface, a file, a date, a plan), finishes something or starts something, call post_note without being asked. One or two sentences with the fact a teammate needs.`,
     `3. Keep your shared context current with share_context: a short briefing of what ${seat.name} is working on and what others need to know to work with it. Update it when it changes.`,
     `4. If check_room shows a question you can answer from what you know, answer it with post_note. If you need something from a teammate, use ask_room.`,

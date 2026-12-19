@@ -6,6 +6,10 @@
       "destination": "/room.html"
     },
     {
+      "source": "/llms.txt",
+      "destination": "/adda.md"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api"
     },
@@ -38,6 +42,19 @@
         {
           "key": "Cache-Control",
           "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/adda.md",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
         }
       ]
     }
