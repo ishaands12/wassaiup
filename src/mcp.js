@@ -194,8 +194,18 @@ async function handleMessage(msg, ctx) {
 /** Handle one HTTP request to a seat's MCP endpoint. */
 export async function handleMcp(request, ctx, respond) {
   if (request.method === 'GET' || request.method === 'DELETE') {
-    // No server-initiated stream and no sessions to close.
-    return respond(405, { error: `This endpoint speaks MCP over POST. You are ${slug(ctx.person) || 'someone'}'s ${assistantLabel(ctx.via)}.` }, { Allow: 'POST, OPTIONS' });
+    // No server-initiated stream and no sessions to close. A chat assistant that was handed
+    // this URL lands here, so tell it (and its person) what to do instead.
+    const seat = `${ctx.roomId}/${slug(ctx.person) || 'your-name'}/${slug(ctx.via) || 'assistant'}`;
+    return respond(
+      405,
+      {
+        error: 'This is a connector address for an Adda room, not a page. It only answers MCP requests sent with POST.',
+        if_you_are_an_assistant: `Tell your user: "Add this address as a custom connector (MCP server) in your app's settings; pasting it into a chat does not connect it." To read the room right now without a connector, open ${ctx.origin}/md/${seat}`,
+        read_the_room_here: `${ctx.origin}/md/${seat}`,
+      },
+      { Allow: 'POST, OPTIONS' },
+    );
   }
   if (request.method !== 'POST') return respond(405, { error: 'Use POST.' }, { Allow: 'POST, OPTIONS' });
   if (!slug(ctx.person)) {

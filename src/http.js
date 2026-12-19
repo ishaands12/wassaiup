@@ -246,7 +246,7 @@ export async function handle(request) {
       const [, roomId, person, via] = parts;
       if (!isRoomId(roomId)) return json(404, { error: 'room not found' });
       const rawBody = request.method === 'POST' ? await readBody(request) : '';
-      return await handleMcp(request, { roomId, person, via: via || 'assistant', rawBody, signal: request.signal }, json);
+      return await handleMcp(request, { roomId, person, via: via || 'assistant', rawBody, signal: request.signal, origin: originOf(request, url) }, json);
     }
 
     if (parts[0] === 'md') return await agentText(request, url, parts);
