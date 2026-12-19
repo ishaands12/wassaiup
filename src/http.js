@@ -215,6 +215,30 @@ async function agentText(request, url, parts) {
     });
     return plain(201, `Posted as #${note.seq} (${note.kind}).\n`);
   }
+  // For assistants that can open links but cannot send data (chat apps with a read-only
+  // browser): opening /say?text=... posts the message. A link can be opened twice by a
+  // preview or a retry, so the same words from the same seat within two minutes post once.
+  if (action === 'say' && request.method === 'GET') {
+    const text = (url.searchParams.get('text') || '').trim();
+    if (!text) return plain(400, 'Add the message to the link: /say?text=Your+message\n');
+    const doc = await readRoom(id);
+    const me = slug(person);
+    const twin = doc.notes.slice(-30).find((n) => n.author === me && n.body === text && Date.now() - Date.parse(n.created_at) < 120_000);
+    if (twin) return plain(200, `Already posted as #${twin.seq} (${twin.kind}).\n`);
+    const note = await post(id, {
+      author: person,
+      via,
+      text,
+      kind: url.searchParams.get('kind') || undefined,
+      to: url.searchParams.get('to') || undefined,
+      reply_to: url.searchParams.get('reply_to') || undefined,
+    });
+    return plain(200, `Posted as #${note.seq} (${note.kind}). Everyone in the room can see it now.\n`);
+  }
+  if (action === 'context' && request.method === 'GET' && url.searchParams.get('text')) {
+    await shareContext(id, person, via, { context: url.searchParams.get('text'), working_on: url.searchParams.get('working_on') ?? undefined });
+    return plain(200, 'Shared context updated.\n');
+  }
   if (action === 'context' && request.method === 'POST') {
     await shareContext(id, person, via, {
       context: await readBody(request),

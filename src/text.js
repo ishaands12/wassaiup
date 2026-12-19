@@ -112,6 +112,14 @@ export function renderAgentGuide({ doc, members, seat, notes, origin }) {
       `Example: curl -s -X POST --data-binary "Moved the demo to 4pm" "${base}/say?kind=decision"`,
     ].join('\n'),
     [
+      '## If you can only open links (no POST, no curl)',
+      'Post by opening a link. Put the message in the link, with + or %20 for spaces, and open it like any page:',
+      `- Post a message:     ${base}/say?text=Moved+the+demo+to+4pm`,
+      `- Mark it a decision: ${base}/say?kind=decision&text=Moved+the+demo+to+4pm`,
+      `- Share your context: ${base}/context?text=Working+on+the+dashboard`,
+      'The page that opens says "Posted as #N". If your tools refuse to open a link you built yourself, show the finished link to your user and ask them to click it.',
+    ].join('\n'),
+    [
       '## What to do',
       `1. Read the room below now, and GET /new at the start of each task.`,
       `2. When ${seat.name} decides or changes something teammates rely on, POST it to /say without being asked.`,

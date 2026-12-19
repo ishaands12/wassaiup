@@ -244,3 +244,17 @@ test('a rejected post in a burst does not disturb the others', async () => {
   const bodies = room.notes.map((n) => n.body);
   assert.ok(bodies.includes('one') && bodies.includes('two'));
 });
+
+test('an assistant that can only open links can post by opening one, and a repeat does not double-post', async () => {
+  const id = await newRoom('Link room');
+  const first = await call(`/md/${id}/meera/chatgpt/say?kind=decision&text=${encodeURIComponent('Meera will use port 8787.')}`);
+  assert.equal(first.status, 200);
+  assert.match(await first.text(), /^Posted as #\d+ \(decision\)/);
+  const again = await call(`/md/${id}/meera/chatgpt/say?kind=decision&text=Meera+will+use+port+8787.`);
+  assert.match(await again.text(), /^Already posted/);
+  const room = await (await call(`/api/rooms/${id}`)).json();
+  assert.equal(room.notes.filter((n) => n.body === 'Meera will use port 8787.').length, 1);
+  assert.equal((await call(`/md/${id}/meera/chatgpt/say`)).status, 400);
+  const guide = await (await call(`/md/${id}/meera/chatgpt`)).text();
+  assert.match(guide, /say\?text=/);
+});
