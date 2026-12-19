@@ -299,7 +299,9 @@ export const SKIP = Symbol('skip');
  */
 export function mutate(id, fn) {
   return withLock(id, async () => {
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 14; attempt++) {
+      // Several instances can write to one room at once; spread the retries out so they stop colliding.
+      if (attempt > 0) await new Promise((r) => setTimeout(r, Math.random() * Math.min(1200, 150 * attempt)));
       const entry = await load(id, { force: attempt > 0 });
       if (!entry) return null;
       const draft = structuredClone(entry.doc);
