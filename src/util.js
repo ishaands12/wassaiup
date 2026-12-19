@@ -56,6 +56,23 @@ export function assistantLabel(via) {
     .join(' ');
 }
 
+/**
+ * Which assistant is really calling, judged from its User-Agent. People paste the line meant
+ * for one assistant into another; the caller's own signature is more reliable than the URL.
+ * Returns null when the caller is not recognised, and the URL's value is used.
+ */
+export function detectClient(userAgent) {
+  const ua = String(userAgent || '').toLowerCase();
+  if (!ua) return null;
+  if (/claude[-_ ]?code|claude-cli/.test(ua)) return 'claude-code';
+  if (/cursor/.test(ua)) return 'cursor';
+  if (/codex/.test(ua)) return 'codex';
+  if (/openai|chatgpt/.test(ua)) return 'chatgpt';
+  if (/claude|anthropic/.test(ua)) return 'claude';
+  if (/gemini|google-extended/.test(ua)) return 'gemini';
+  return null;
+}
+
 /** Stable key for one person's one assistant. */
 export function seatKey(person, via) {
   return `${slug(person)}/${slug(via) || 'assistant'}`;

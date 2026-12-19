@@ -111,3 +111,14 @@ test('clamp', () => {
   assert.equal(clamp('hello world', 10), 'hello wor…');
   assert.equal(clamp('hello world', 10).length, 10);
 });
+
+test('detectClient recognises the caller, whatever the URL says', async () => {
+  const { detectClient } = await import('../src/util.js');
+  assert.equal(detectClient('claude-code/2.1.0 (cli)'), 'claude-code');
+  assert.equal(detectClient('Cursor/1.4.2'), 'cursor');
+  assert.equal(detectClient('openai-mcp/1.0.0'), 'chatgpt');
+  assert.equal(detectClient('Mozilla/5.0 (compatible; ChatGPT-User/1.0)'), 'chatgpt');
+  assert.equal(detectClient('Claude-User'), 'claude');
+  assert.equal(detectClient('curl/8.7.1'), null);
+  assert.equal(detectClient(''), null);
+});

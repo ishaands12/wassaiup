@@ -12,7 +12,7 @@ import { getDoc, waitForChange, storeKind, timings } from './store.js';
 import { createRoom, readRoom, roomView, membersView, post, shareContext, unseen, Problem } from './rooms.js';
 import { handleMcp } from './mcp.js';
 import { renderAgentGuide, renderNotes } from './text.js';
-import { isRoomId, slug } from './util.js';
+import { isRoomId, slug, detectClient } from './util.js';
 
 const MAX_BODY = 64 * 1024;
 const STREAM_LIFETIME_MS = 50_000;
@@ -190,7 +190,7 @@ async function api(request, url, parts) {
 async function agentText(request, url, parts) {
   // parts: ['md', room, person, assistant, action?]
   const [, id, person, viaRaw, action] = parts;
-  const via = viaRaw || 'agent';
+  const via = detectClient(request.headers.get('user-agent')) || viaRaw || 'agent';
   if (!id || !slug(person)) {
     return plain(400, 'Add your name to the link: /md/<room>/<your-name>/<assistant>\n');
   }
@@ -246,7 +246,7 @@ export async function handle(request) {
       const [, roomId, person, via] = parts;
       if (!isRoomId(roomId)) return json(404, { error: 'room not found' });
       const rawBody = request.method === 'POST' ? await readBody(request) : '';
-      return await handleMcp(request, { roomId, person, via: via || 'assistant', rawBody, signal: request.signal, origin: originOf(request, url) }, json);
+      return await handleMcp(request, { roomId, person, via: detectClient(request.headers.get('user-agent')) || via || 'assistant', rawBody, signal: request.signal, origin: originOf(request, url) }, json);
     }
 
     if (parts[0] === 'md') return await agentText(request, url, parts);
