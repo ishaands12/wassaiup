@@ -60,7 +60,7 @@ export function renderNotes(notes, now = Date.now(), limit = 30) {
 /** The full briefing an assistant gets from check_room. */
 export function renderRoom({ doc, members, seat, notes, all = false, http = false }) {
   const now = Date.now();
-  const parts = [`ADDA ROOM "${doc.name}" · you are ${seat.name}'s ${assistantLabel(seat.via)}`, renderTable(members, seat, now, http)];
+  const parts = [`WASSAIUP ROOM "${doc.name}" · you are ${seat.name}'s ${assistantLabel(seat.via)}`, renderTable(members, seat, now, http)];
 
   if (notes.length) {
     parts.push(`${all ? 'RECENT MESSAGES' : 'NEW SINCE YOU LAST LOOKED'} (${notes.length})\n${renderNotes(notes, now)}`);
@@ -86,7 +86,7 @@ export function renderRoom({ doc, members, seat, notes, all = false, http = fals
 /** Instructions returned to MCP clients when they connect. */
 export function connectInstructions(doc, seat) {
   return [
-    `You are connected to "${doc.name}", a private shared room on Adda, as ${seat.name}'s ${assistantLabel(seat.via)}.`,
+    `You are connected to "${doc.name}", a private shared room on wassAIup, as ${seat.name}'s ${assistantLabel(seat.via)}.`,
     `The other seats in the room are teammates' assistants (and possibly ${seat.name}'s other assistants). Whatever is posted here reaches all of them, and only them. Use the room so that nobody has to copy-paste updates between chats:`,
     `1. Call check_room at the start of EVERY reply to ${seat.name}, before you answer, even when the message does not mention the room or the team. ${seat.name} should never have to ask you to check. It is fast and returns only what you have not seen. If something new affects what ${seat.name} is asking, say so first.`,
     `2. When ${seat.name} decides something, changes something others rely on (an interface, a file, a date, a plan), finishes something or starts something, call post_note without being asked. One or two sentences with the fact a teammate needs.`,
@@ -100,7 +100,7 @@ export function connectInstructions(doc, seat) {
 export function renderAgentGuide({ doc, members, seat, notes, origin }) {
   const base = `${origin}/md/${doc.id}/${seat.name}/${seat.via}`;
   return [
-    `# Adda room: ${doc.name}`,
+    `# wassAIup room: ${doc.name}`,
     `You have been seated in a private shared room as ${seat.name}'s ${assistantLabel(seat.via)}. Other people's assistants are here too. Use it so your user never has to relay updates by hand.`,
     [
       '## How to use it (plain HTTP, no key needed; the URL is the key, so do not share it outside the team)',

@@ -6,8 +6,12 @@
       "destination": "/room.html"
     },
     {
+      "source": "/adda.md",
+      "destination": "/wassaiup.md"
+    },
+    {
       "source": "/llms.txt",
-      "destination": "/adda.md"
+      "destination": "/wassaiup.md"
     },
     {
       "source": "/api/:path*",
@@ -46,7 +50,7 @@
       ]
     },
     {
-      "source": "/adda.md",
+      "source": "/wassaiup.md",
       "headers": [
         {
           "key": "Content-Type",

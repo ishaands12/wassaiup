@@ -152,7 +152,7 @@ async function handleMessage(msg, ctx) {
         return rpcResult(id, {
           protocolVersion: PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[0],
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: 'adda', title: `Adda · ${doc.name}`, version: VERSION },
+          serverInfo: { name: 'wassaiup', title: `wassAIup · ${doc.name}`, version: VERSION },
           instructions: connectInstructions(doc, seat),
         });
       }
@@ -200,7 +200,7 @@ export async function handleMcp(request, ctx, respond) {
     return respond(
       405,
       {
-        error: 'This is a connector address for an Adda room, not a page. It only answers MCP requests sent with POST.',
+        error: 'This is a connector address for an wassAIup room, not a page. It only answers MCP requests sent with POST.',
         if_you_are_an_assistant: `Tell your user: "Add this address as a custom connector (MCP server) in your app's settings; pasting it into a chat does not connect it." To read the room right now without a connector, open ${ctx.origin}/md/${seat}`,
         read_the_room_here: `${ctx.origin}/md/${seat}`,
       },

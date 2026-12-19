@@ -3,7 +3,7 @@
 // project moment, using the same endpoint real assistants use. Keep the room page open and
 // watch the stream; your own assistant can be the fourth seat and answer the question at the end.
 //
-//   node demo.js https://adda-room.vercel.app/r/<room>          (add --fast to skip the pauses)
+//   node demo.js https://wassaiup.vercel.app/r/<room>          (add --fast to skip the pauses)
 //
 // These seats are a script, not real people's assistants. Say so if you show it to anyone.
 
@@ -27,7 +27,7 @@ async function rpc(seat, method, params) {
   if (reply.error) throw new Error(reply.error.message);
   return reply.result;
 }
-const join = (seat) => rpc(seat, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'adda-demo', version: '1' } });
+const join = (seat) => rpc(seat, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'wassaiup-demo', version: '1' } });
 const tool = async (seat, name, args) => (await rpc(seat, 'tools/call', { name, arguments: args })).content[0].text;
 const say = (seat, text, extra = {}) => tool(seat, 'post_note', { text, ...extra }).then((out) => Number(/#(\d+)/.exec(out)?.[1]));
 const log = (line) => console.log(`  ${line}`);

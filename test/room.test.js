@@ -44,7 +44,7 @@ test('MCP handshake', async () => {
 
   const init = await rpc(seat, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } });
   assert.equal(init.result.protocolVersion, '2025-03-26');
-  assert.equal(init.result.serverInfo.name, 'adda');
+  assert.equal(init.result.serverInfo.name, 'wassaiup');
   assert.match(init.result.instructions, /ishaan's Claude Code/);
 
   const unknown = await rpc(seat, 'initialize', { protocolVersion: '1999-01-01' });

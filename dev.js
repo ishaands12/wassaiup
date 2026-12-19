@@ -61,4 +61,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`Adda is listening on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`wassAIup is listening on http://localhost:${PORT}`));
