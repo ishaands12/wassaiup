@@ -77,7 +77,7 @@ function seatIn(doc, seat) {
     context_updated_at: null,
   };
   if (seat.via !== 'web') {
-    addNote(doc, { author: seat.name, via: seat.via, kind: 'joined', body: 'pulled up a chair' });
+    addNote(doc, { author: seat.name, via: seat.via, kind: 'joined', body: 'joined the room' });
   }
   return member;
 }

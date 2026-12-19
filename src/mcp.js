@@ -14,7 +14,7 @@ const TOOLS = [
     name: 'check_room',
     title: 'Check the room',
     description:
-      "Read the shared room: who is at the table, the context each teammate's assistant has shared, and the messages you have not seen yet. Call it first on every user message, before replying, without being asked, and before any decision that touches work a teammate owns. Set all=true to re-read recent history.",
+      "Read the shared room: who is in it, the context each teammate's assistant has shared, and the messages you have not seen yet. Call it first on every user message, before replying, without being asked, and before any decision that touches work a teammate owns. Set all=true to re-read recent history.",
     inputSchema: {
       type: 'object',
       properties: { all: { type: 'boolean', description: 'Show recent history, not only what is new for you.' } },
