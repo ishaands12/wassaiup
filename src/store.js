@@ -298,38 +298,90 @@ export const SKIP = Symbol('skip');
  * Resolves to { doc, result } or null when the room does not exist.
  */
 export function mutate(id, fn) {
-  return withLock(id, async () => {
-    for (let attempt = 0; attempt < 14; attempt++) {
-      // Several instances can write to one room at once; spread the retries out so they stop colliding.
-      if (attempt > 0) await new Promise((r) => setTimeout(r, Math.random() * Math.min(1200, 150 * attempt)));
-      const entry = await load(id, { force: attempt > 0 });
-      if (!entry) return null;
-      const draft = structuredClone(entry.doc);
-      const result = fn(draft);
-      if (result === SKIP) return { doc: entry.doc, result };
-      draft.rev = (draft.rev || 0) + 1;
-      foldSoft(id, draft);
+  return new Promise((resolve, reject) => {
+    let queue = pending.get(id);
+    if (!queue) pending.set(id, (queue = []));
+    queue.push({ fn, resolve, reject });
+    if (!draining.has(id)) drain(id);
+  });
+}
 
-      // Show the change to everyone connected to this instance right away, then make it
-      // durable. The live stream should not wait for a storage round trip.
-      const optimistic = { doc: draft, etag: entry.etag, loadedAt: entry.loadedAt, checkedAt: Date.now() };
-      hot.set(id, optimistic);
-      bus.emit(id);
+// Changes to one room that arrive together on this instance are saved in one write.
+// Without this, twenty people posting at once means twenty storage round trips in a row.
+const pending = new Map();
+const draining = new Set();
+
+async function drain(id) {
+  draining.add(id);
+  try {
+    while (pending.get(id)?.length) {
+      const batch = pending.get(id).splice(0);
       try {
-        const etag = await driver.write(id, draft, entry.etag);
-        if (hot.get(id) === optimistic) remember(id, draft, etag);
-        background(cacheSet(`rev:${lockerOf(id)}`, draft.rev));
-        return { doc: draft, result };
+        await commit(id, batch);
       } catch (err) {
-        // Another instance wrote first (or storage failed): take the change back and retry on
-        // top of the stored copy. Rare: it needs two instances writing to one room at once.
-        if (hot.get(id) === optimistic) hot.set(id, entry);
-        bus.emit(id);
-        if (!(err instanceof Conflict)) throw err;
+        for (const item of batch) item.reject(err);
       }
     }
-    throw new Error('The room is busy. Try again in a moment.');
-  });
+  } finally {
+    draining.delete(id);
+    pending.delete(id);
+  }
+}
+
+async function commit(id, batch) {
+  for (let attempt = 0; attempt < 14; attempt++) {
+    // Several instances can write to one room at once; spread the retries out so they stop colliding.
+    if (attempt > 0) await new Promise((r) => setTimeout(r, Math.random() * Math.min(1200, 150 * attempt)));
+    const entry = await load(id, { force: attempt > 0 });
+    if (!entry) {
+      for (const item of batch) item.resolve(null);
+      return;
+    }
+    // Apply each change to its own copy, so one that throws cannot leave half an edit behind.
+    let draft = entry.doc;
+    let changed = false;
+    const outcomes = batch.map(({ fn }) => {
+      const trial = structuredClone(draft);
+      try {
+        const result = fn(trial);
+        if (result === SKIP) return { skip: true, result };
+        draft = trial;
+        changed = true;
+        return { result };
+      } catch (error) {
+        return { error };
+      }
+    });
+    const settle = (doc) =>
+      batch.forEach((item, i) => {
+        const o = outcomes[i];
+        if (o.error) item.reject(o.error);
+        else item.resolve({ doc, result: o.result });
+      });
+    if (!changed) return settle(entry.doc);
+
+    draft.rev = (entry.doc.rev || 0) + 1;
+    foldSoft(id, draft);
+
+    // Show the change to everyone connected to this instance right away, then make it
+    // durable. The live stream should not wait for a storage round trip.
+    const optimistic = { doc: draft, etag: entry.etag, loadedAt: entry.loadedAt, checkedAt: Date.now() };
+    hot.set(id, optimistic);
+    bus.emit(id);
+    try {
+      const etag = await driver.write(id, draft, entry.etag);
+      if (hot.get(id) === optimistic) remember(id, draft, etag);
+      background(cacheSet(`rev:${lockerOf(id)}`, draft.rev));
+      return settle(draft);
+    } catch (err) {
+      // Another instance wrote first (or storage failed): take the change back and retry on
+      // top of the stored copy.
+      if (hot.get(id) === optimistic) hot.set(id, entry);
+      bus.emit(id);
+      if (!(err instanceof Conflict)) throw err;
+    }
+  }
+  throw new Error('The room is busy. Try again in a moment.');
 }
 
 /** Resolve when the room changes on this instance, or after `ms`. */
@@ -428,6 +480,8 @@ export function _reset() {
   hot.clear();
   missing.clear();
   locks.clear();
+  pending.clear();
+  draining.clear();
   softMem.clear();
   softSync.clear();
   memoryDisk.clear();

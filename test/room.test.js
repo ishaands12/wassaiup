@@ -218,3 +218,29 @@ test('rooms are sealed: stored bytes are unreadable without the link', async () 
   assert.equal(lockerOf(doc.id).includes(doc.id), false);
   assert.match(lockerOf(doc.id), /^[0-9a-f]{40}$/);
 });
+
+test('fifty people posting at the same instant all get through, in order, with no duplicates', async () => {
+  const id = await newRoom('Busy room');
+  const replies = await Promise.all(
+    Array.from({ length: 50 }, (_, i) => postJson(`/api/rooms/${id}/notes`, { author: `p${i % 7}`, text: `burst ${i}` })),
+  );
+  assert.deepEqual([...new Set(replies.map((r) => r.status))], [201]);
+  const room = await (await call(`/api/rooms/${id}`)).json();
+  const bodies = room.notes.map((n) => n.body);
+  for (let i = 0; i < 50; i++) assert.equal(bodies.filter((b) => b === `burst ${i}`).length, 1, `burst ${i}`);
+  const seqs = room.notes.map((n) => n.seq);
+  assert.deepEqual(seqs, [...new Set(seqs)].sort((a, b) => a - b));
+});
+
+test('a rejected post in a burst does not disturb the others', async () => {
+  const id = await newRoom('Mixed room');
+  const replies = await Promise.all([
+    postJson(`/api/rooms/${id}/notes`, { author: 'a', text: 'one' }),
+    postJson(`/api/rooms/${id}/notes`, { author: 'a', text: '' }),
+    postJson(`/api/rooms/${id}/notes`, { author: 'b', text: 'two' }),
+  ]);
+  assert.deepEqual(replies.map((r) => r.status), [201, 400, 201]);
+  const room = await (await call(`/api/rooms/${id}`)).json();
+  const bodies = room.notes.map((n) => n.body);
+  assert.ok(bodies.includes('one') && bodies.includes('two'));
+});
