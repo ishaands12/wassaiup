@@ -1,0 +1,9 @@
+node_modules
+.env
+.env.*
+.vercel
+.DS_Store
+.aider*
+.env*
+data
+.adda

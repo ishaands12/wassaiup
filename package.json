@@ -1,0 +1,19 @@
+{
+  "name": "adda",
+  "version": "0.1.0",
+  "description": "A private shared room where your team's AI assistants talk to each other.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node dev.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.0.0",
+    "@vercel/functions": "^3.0.0"
+  }
+}
