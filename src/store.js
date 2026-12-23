@@ -4,8 +4,10 @@
 //                  key are derived (one-way) from the room link, and the link itself is never
 //                  written anywhere. Whoever holds the storage holds nothing readable; only
 //                  the people (and assistants) with the link can open a room.
-// Where it lives : Vercel Blob (private store) when BLOB_READ_WRITE_TOKEN is set;
-//                  files in ADDA_DATA_DIR when you host it on your own machine;
+// Where it lives : a Turso database (hosted SQLite) when TURSO_DATABASE_URL is set;
+//                  Vercel Blob (private store) when BLOB_READ_WRITE_TOKEN is set;
+//                  a SQLite database file when WASSAIUP_DB is set (hosting on your own machine);
+//                  files in ADDA_DATA_DIR (older self-hosting option);
 //                  otherwise an in-process map (tests).
 // Hot copy       : every instance keeps the rooms it has touched in memory.
 // Cross-instance : every stored write carries a version precondition, so two instances can
@@ -22,13 +24,16 @@ import { getCache, waitUntil } from '@vercel/functions';
 
 const BLOB = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 const DATA_DIR = process.env.ADDA_DATA_DIR || '';
+const DB_FILE = process.env.WASSAIUP_DB || '';
+const TURSO_URL = (process.env.TURSO_DATABASE_URL || '').replace(/^(libsql|turso):\/\//, 'https://').replace(/\/+$/, '');
+const TURSO_TOKEN = process.env.TURSO_AUTH_TOKEN || '';
 const ON_VERCEL = Boolean(process.env.VERCEL);
 const BEACON_EVERY_MS = 1200;
 const REVALIDATE_EVERY_MS = 120_000;
 const MISSING_TTL_MS = 20_000;
 const MAX_HOT_ROOMS = 400;
 
-export const storeKind = BLOB ? 'blob' : DATA_DIR ? 'file' : 'memory';
+export const storeKind = TURSO_URL ? 'turso' : BLOB ? 'blob' : DB_FILE ? 'sqlite' : DATA_DIR ? 'file' : 'memory';
 
 const hot = new Map(); // id -> { doc, etag, loadedAt, checkedAt }
 const missing = new Map(); // id -> timestamp of last "not found"
@@ -183,7 +188,122 @@ const blobDriver = {
   },
 };
 
-const driver = BLOB ? blobDriver : DATA_DIR ? fileDriver : memoryDriver;
+// Self-hosting with a real database: one SQLite file on the host's own disk, using the
+// database built into Node (no extra install). Each room is one sealed row with a version
+// number; a write only lands if the version it was based on is still the current one, so
+// two writers can never overwrite each other. Loaded only when WASSAIUP_DB is set.
+let sqlite = null;
+async function db() {
+  if (sqlite) return sqlite;
+  const { DatabaseSync } = await import('node:sqlite');
+  await mkdir(path.dirname(path.resolve(DB_FILE)), { recursive: true });
+  const handle = new DatabaseSync(DB_FILE);
+  handle.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
+  handle.exec(
+    'CREATE TABLE IF NOT EXISTS rooms (locker TEXT PRIMARY KEY, version INTEGER NOT NULL, sealed BLOB NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID',
+  );
+  sqlite = {
+    get: handle.prepare('SELECT version, sealed FROM rooms WHERE locker = ?'),
+    insert: handle.prepare('INSERT OR IGNORE INTO rooms (locker, version, sealed, updated_at) VALUES (?, 1, ?, ?)'),
+    update: handle.prepare('UPDATE rooms SET sealed = ?, version = version + 1, updated_at = ? WHERE locker = ? AND version = ?'),
+  };
+  return sqlite;
+}
+
+const sqliteDriver = {
+  async read(id, etag) {
+    const row = (await db()).get.get(lockerOf(id));
+    if (!row) return null;
+    if (etag && etag === String(row.version)) return { notModified: true };
+    return { doc: unseal(id, row.sealed), etag: String(row.version) };
+  },
+  async write(id, doc, etag) {
+    const q = await db();
+    const now = new Date().toISOString();
+    if (!etag) {
+      if (q.insert.run(lockerOf(id), seal(id, doc), now).changes !== 1) throw new Conflict();
+      return '1';
+    }
+    if (q.update.run(seal(id, doc), now, lockerOf(id), Number(etag)).changes !== 1) throw new Conflict();
+    return String(Number(etag) + 1);
+  },
+};
+
+// Hosted database: Turso (SQLite over HTTP), spoken to with plain fetch so there is nothing
+// to install. Same shape as the SQLite file above: one sealed row per room and a version
+// number that every write must match. The sealed bytes are stored as base64 text.
+const TURSO_TABLE =
+  'CREATE TABLE IF NOT EXISTS rooms (locker TEXT PRIMARY KEY, version INTEGER NOT NULL, sealed TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID';
+const tursoArg = (v) => (typeof v === 'number' ? { type: 'integer', value: String(v) } : { type: 'text', value: String(v) });
+const tursoCell = (c) => (!c || c.type === 'null' ? null : c.type === 'integer' ? Number(c.value) : c.value);
+
+/** Run one statement and return { rows, changed }. */
+async function tursoRun(sql, args = []) {
+  const res = await fetch(`${TURSO_URL}/v2/pipeline`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TURSO_TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ requests: [{ type: 'execute', stmt: { sql, args: args.map(tursoArg) } }, { type: 'close' }] }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`database answered ${res.status}`);
+  const first = (await res.json()).results?.[0];
+  if (first?.type !== 'ok') throw new Error(`database error: ${first?.error?.message || 'no result'}`);
+  const result = first.response.result;
+  return { rows: (result.rows || []).map((row) => row.map(tursoCell)), changed: Number(result.affected_row_count || 0) };
+}
+
+let tursoReady = null;
+const tursoTable = () =>
+  (tursoReady ||= tursoRun(TURSO_TABLE).catch((err) => {
+    tursoReady = null;
+    throw err;
+  }));
+
+// Rooms created before the move stay where they were until someone opens them: the first
+// read that misses here looks in the older storage and copies the room across.
+let older = null;
+
+const tursoDriver = {
+  async read(id, etag) {
+    await tursoTable();
+    const locker = lockerOf(id);
+    const query = () =>
+      timed('turso.read', () =>
+        tursoRun('SELECT version, CASE WHEN version = ? THEN NULL ELSE sealed END FROM rooms WHERE locker = ?', [etag ? Number(etag) : -1, locker]),
+      );
+    let { rows } = await query();
+    if (!rows.length && older) {
+      const old = await older.read(id, null);
+      if (!old?.doc) return null;
+      await tursoRun('INSERT INTO rooms (locker, version, sealed, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(locker) DO NOTHING', [
+        locker,
+        seal(id, old.doc).toString('base64'),
+        new Date().toISOString(),
+      ]);
+      ({ rows } = await query());
+    }
+    if (!rows.length) return null;
+    const [version, sealed] = rows[0];
+    if (sealed === null) return { notModified: true };
+    return { doc: unseal(id, Buffer.from(sealed, 'base64')), etag: String(version) };
+  },
+  async write(id, doc, etag) {
+    await tursoTable();
+    const sealed = seal(id, doc).toString('base64');
+    const now = new Date().toISOString();
+    const { changed } = await timed('turso.write', () =>
+      etag
+        ? tursoRun('UPDATE rooms SET sealed = ?, version = version + 1, updated_at = ? WHERE locker = ? AND version = ?', [sealed, now, lockerOf(id), Number(etag)])
+        : tursoRun('INSERT INTO rooms (locker, version, sealed, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(locker) DO NOTHING', [lockerOf(id), sealed, now]),
+    );
+    if (changed !== 1) throw new Conflict();
+    return etag ? String(Number(etag) + 1) : '1';
+  },
+};
+
+const local = BLOB ? blobDriver : DB_FILE ? sqliteDriver : DATA_DIR ? fileDriver : memoryDriver;
+if (TURSO_URL && local !== memoryDriver) older = local;
+const driver = TURSO_URL ? tursoDriver : local;
 
 // ---------------------------------------------------------- runtime cache
 
@@ -363,21 +483,18 @@ async function commit(id, batch) {
     draft.rev = (entry.doc.rev || 0) + 1;
     foldSoft(id, draft);
 
-    // Show the change to everyone connected to this instance right away, then make it
-    // durable. The live stream should not wait for a storage round trip.
-    const optimistic = { doc: draft, etag: entry.etag, loadedAt: entry.loadedAt, checkedAt: Date.now() };
-    hot.set(id, optimistic);
-    bus.emit(id);
+    // Store first, then show. Showing a note before it is stored meant that when another
+    // instance won the write, viewers here kept a note that never existed and then ignored
+    // the real one that took its number.
     try {
       const etag = await driver.write(id, draft, entry.etag);
-      if (hot.get(id) === optimistic) remember(id, draft, etag);
+      const current = hot.get(id);
+      if (!current || (current.doc.rev || 0) <= draft.rev) remember(id, draft, etag);
+      bus.emit(id);
       background(cacheSet(`rev:${lockerOf(id)}`, draft.rev));
       return settle(draft);
     } catch (err) {
-      // Another instance wrote first (or storage failed): take the change back and retry on
-      // top of the stored copy.
-      if (hot.get(id) === optimistic) hot.set(id, entry);
-      bus.emit(id);
+      // Another instance wrote first: retry on top of the stored copy.
       if (!(err instanceof Conflict)) throw err;
     }
   }
@@ -418,6 +535,8 @@ function mergeSoft(a = {}, b = {}) {
   return out;
 }
 
+const DURABLE_READS = ['turso', 'sqlite', 'file'].includes(storeKind);
+
 function foldSoft(id, draft) {
   const soft = softMem.get(id);
   if (!soft) return;
@@ -439,6 +558,17 @@ export async function touchSeat(id, seat, patch, { urgent = false } = {}) {
   const wasListening = (before.listening_until || 0) > Date.now();
   const isListening = (next.listening_until || 0) > Date.now();
   if (wasListening !== isListening || next.seen !== before.seen) bus.emit(id);
+
+  // Where a write costs next to nothing, store the read position so a restart or a cold
+  // instance cannot hand an assistant old notes as new. Blob storage has a small monthly
+  // write allowance, so there it stays in the cache and rides along with the next post.
+  if (urgent && next.seen > (before.seen || 0) && DURABLE_READS) {
+    await mutate(id, (draft) => {
+      const member = draft.members?.[seat];
+      if (!member || (member.seen || 0) >= next.seen) return SKIP;
+      member.seen = next.seen;
+    }).catch((err) => console.error('read position not stored', err.message));
+  }
 
   if (!ON_VERCEL) return;
   const sync = softSync.get(id) || { readAt: 0, wroteAt: 0 };

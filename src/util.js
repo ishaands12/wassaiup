@@ -5,7 +5,7 @@ export const KINDS = ['update', 'decision', 'question', 'answer', 'claim'];
 export const SYSTEM_KINDS = ['joined', 'context'];
 
 export const MAX_TEXT = 2000;
-export const MAX_CONTEXT = 3000;
+export const MAX_CONTEXT = 8000;
 export const MAX_WORKING_ON = 160;
 
 const ASSISTANT_LABELS = {
@@ -31,7 +31,7 @@ export function slug(input, max = 24) {
 }
 
 /**
- * The secret part of a room link: 20 chars from a 32-symbol alphabet (100 bits).
+ * The secret part of a room link: 20 chars from 31 distinct symbols (about 99 bits).
  * It is also what the room's storage key is derived from, so it is never stored.
  */
 export function newRoomId() {

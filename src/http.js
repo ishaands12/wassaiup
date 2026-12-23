@@ -3,6 +3,7 @@
 //   POST /api/rooms                         create a room
 //   GET  /api/rooms/:id[?after=seq]         room, members, notes
 //   GET  /api/rooms/:id/stream[?after=seq]  live stream (Server-Sent Events)
+//   GET  /api/rooms/:id/export              the whole room as a Markdown file
 //   POST /api/rooms/:id/notes               post from the web page
 //   *    /mcp/:room/:person/:assistant      MCP endpoint for one seat
 //   GET  /md/:room/:person/:assistant       the same room as plain text, for agents without MCP
@@ -11,8 +12,8 @@
 import { getDoc, waitForChange, storeKind, timings } from './store.js';
 import { createRoom, readRoom, roomView, membersView, post, shareContext, unseen, Problem } from './rooms.js';
 import { handleMcp } from './mcp.js';
-import { renderAgentGuide, renderNotes } from './text.js';
-import { isRoomId, slug, detectClient } from './util.js';
+import { renderAgentGuide, renderNotes, renderExport } from './text.js';
+import { isRoomId, slug, detectClient, clamp, MAX_TEXT } from './util.js';
 
 const MAX_BODY = 64 * 1024;
 const STREAM_LIFETIME_MS = 50_000;
@@ -60,12 +61,14 @@ function originOf(request, url) {
 }
 
 // A light brake on room creation, per instance. Rooms are free; this only stops a runaway script.
+// A whole campus can share one address, so the limit is set for a classroom, not a person.
+const CREATE_LIMIT = 300;
 const created = new Map();
 function allowCreate(request) {
   const ip = (request.headers.get('x-forwarded-for') || 'local').split(',')[0].trim();
   const now = Date.now();
   const recent = (created.get(ip) || []).filter((t) => now - t < 3_600_000);
-  if (recent.length >= 20) return false;
+  if (recent.length >= CREATE_LIMIT) return false;
   recent.push(now);
   created.set(ip, recent);
   if (created.size > 5000) created.clear();
@@ -161,6 +164,14 @@ async function api(request, url, parts) {
     if (parts.length === 3 && request.method === 'GET') {
       return json(200, await roomView(await readRoom(id), after));
     }
+    if (parts[3] === 'export' && request.method === 'GET') {
+      const doc = await readRoom(id);
+      const file = `wassaiup-${slug(doc.name) || 'room'}-${new Date().toISOString().slice(0, 10)}.md`;
+      return plain(200, renderExport(doc), {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${file}"`,
+      });
+    }
     if (parts[3] === 'stream' && request.method === 'GET') {
       const doc = await readRoom(id);
       return stream(request, id, after === null ? doc.seq || 0 : after);
@@ -223,7 +234,7 @@ async function agentText(request, url, parts) {
     if (!text) return plain(400, 'Add the message to the link: /say?text=Your+message\n');
     const doc = await readRoom(id);
     const me = slug(person);
-    const twin = doc.notes.slice(-30).find((n) => n.author === me && n.body === text && Date.now() - Date.parse(n.created_at) < 120_000);
+    const twin = doc.notes.slice(-30).find((n) => n.author === me && n.body === clamp(text, MAX_TEXT) && Date.now() - Date.parse(n.created_at) < 120_000);
     if (twin) return plain(200, `Already posted as #${twin.seq} (${twin.kind}).\n`);
     const note = await post(id, {
       author: person,

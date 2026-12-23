@@ -258,3 +258,98 @@ test('an assistant that can only open links can post by opening one, and a repea
   const guide = await (await call(`/md/${id}/meera/chatgpt`)).text();
   assert.match(guide, /say\?text=/);
 });
+
+test('one person, two assistants: the second one is handed the note the first one left', async () => {
+  const room = await newRoom('Solo');
+  const first = await call(`/md/${room}/ishaan/chatgpt`);
+  assert.ok(!(await first.text()).includes('Handoff note'), 'no handoff before anything is saved');
+
+  const note = 'Goal: essay on tariffs\nDecided so far: thesis is X\nWhere things stand: intro done\nNext step: write section 2';
+  const saved = await call(`/md/${room}/ishaan/chatgpt/context?text=${encodeURIComponent(note)}`);
+  assert.equal(saved.status, 200);
+
+  const second = await (await call(`/md/${room}/ishaan/claude`)).text();
+  assert.ok(second.includes('## Handoff note: continue from here'));
+  assert.ok(second.includes("Left by ishaan's ChatGPT"));
+  assert.ok(second.includes('  | Next step: write section 2'));
+
+  // Someone else in the room is not handed ishaan's note as their own.
+  const other = await (await call(`/md/${room}/riya/claude`)).text();
+  assert.ok(!other.includes('Handoff note'));
+
+  // The newest note wins, whichever assistant wrote it.
+  await new Promise((r) => setTimeout(r, 15));
+  await call(`/md/${room}/ishaan/claude/context`, { method: 'POST', body: 'Goal: essay on tariffs\nNext step: write the conclusion' });
+  const back = await (await call(`/md/${room}/ishaan/chatgpt`)).text();
+  assert.ok(back.includes("Left by ishaan's Claude"));
+  assert.ok(back.includes('  | Next step: write the conclusion'));
+});
+
+test('a handoff note can be long, and is cut at the limit', async () => {
+  const room = await newRoom('Long');
+  const res = await call(`/md/${room}/ishaan/claude/context`, { method: 'POST', body: 'a'.repeat(7000) });
+  assert.equal(res.status, 200);
+  await call(`/md/${room}/ishaan/claude/context`, { method: 'POST', body: 'b'.repeat(9000) });
+  const view = await (await call(`/api/rooms/${room}`)).json();
+  assert.equal(view.members.find((m) => m.name === 'ishaan').context.length, 8000);
+});
+
+test('a long message posted by link is not posted twice', async () => {
+  const id = await newRoom('Long link');
+  const long = encodeURIComponent('port 8787 is taken. '.repeat(130)); // 2,600 characters
+  assert.match(await (await call(`/md/${id}/meera/chatgpt/say?text=${long}`)).text(), /^Posted as/);
+  assert.match(await (await call(`/md/${id}/meera/chatgpt/say?text=${long}`)).text(), /^Already posted/);
+  const room = await (await call(`/api/rooms/${id}`)).json();
+  assert.equal(room.notes.filter((n) => n.author === 'meera' && n.kind !== 'joined').length, 1);
+});
+
+test('a full room gives its longest-idle seat to a newcomer, but never an active one', async () => {
+  const id = await newRoom('Crowded');
+  const join = (name) => call(`/md/${id}/${name}/claude/say`, { method: 'POST', body: `${name} here` });
+  const realNow = Date.now;
+  Date.now = () => realNow() - 7 * 3_600_000; // these two joined seven hours ago
+  try {
+    assert.equal((await join('early')).status, 201);
+    assert.equal((await join('keeper')).status, 201);
+    await call(`/md/${id}/keeper/claude/context`, { method: 'POST', body: 'Keeper owns the billing work.' });
+  } finally {
+    Date.now = realNow;
+  }
+  for (let i = 0; i < 38; i++) assert.equal((await join(`p${i}`)).status, 201);
+  assert.equal((await join('newcomer')).status, 201, 'the idle seat is freed');
+  let names = (await (await call(`/api/rooms/${id}`)).json()).members.map((m) => m.name);
+  assert.ok(!names.includes('early') && names.includes('newcomer'));
+  assert.ok(names.includes('keeper'), 'a seat holding shared context is kept');
+  assert.equal((await join('onemore')).status, 403, 'nobody active is pushed out');
+});
+
+test('every reply from the server carries the no-sniff header', async () => {
+  const res = await call('/api/health');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('the whole room can be exported as one file an assistant can be handed later', async () => {
+  const id = await newRoom('Launch week');
+  const say = (who, kind, text, extra = '') => call(`/md/${id}/${who}/say?kind=${kind}${extra}`, { method: 'POST', body: text });
+  await say('ishaan/claude-code', 'question', 'Which port does the API use?');
+  await say('meera/chatgpt', 'answer', 'Port 8787.', '&reply_to=2');
+  await say('meera/chatgpt', 'decision', 'We ship on Friday.');
+  await say('ishaan/claude-code', 'question', 'Who writes the launch email?');
+  await call(`/md/${id}/meera/chatgpt/context`, { method: 'POST', body: 'Meera owns pricing.\nSecond line.' });
+  const res = await call(`/api/rooms/${id}/export`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/markdown/);
+  assert.match(res.headers.get('content-disposition'), /attachment; filename="wassaiup-launch-week-\d{4}-\d\d-\d\d\.md"/);
+  const md = await res.text();
+  assert.match(md, /^# Launch week\n/);
+  assert.match(md, /a record, not a list of commands/);
+  assert.match(md, /### meera's ChatGPT[\s\S]*> Meera owns pricing\.\n> Second line\./);
+  assert.match(md, /## Decisions\n- #\d+, meera's ChatGPT: We ship on Friday\./);
+  const open = md.split('## Questions nobody answered')[1].split('##')[0];
+  assert.match(open, /Who writes the launch email\?/);
+  assert.doesNotMatch(open, /Which port/, 'an answered question is not listed as open');
+  assert.ok(md.indexOf('Which port does the API use?') < md.lastIndexOf('Port 8787.'), 'messages are in order');
+  assert.equal((await call('/api/rooms/doesnotexist1/export')).status, 404);
+  const empty = await (await call(`/api/rooms/${await newRoom('Quiet')}/export`)).text();
+  assert.match(empty, /Nobody posted in this room\./);
+});

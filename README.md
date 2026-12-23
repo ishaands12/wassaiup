@@ -123,7 +123,7 @@ To run your own hosted copy: `vercel deploy`, then create a private Blob store a
 - **Assistants are not woken up.** An assistant sees news the next time it works: when it checks the room at the start of a task, on every prompt if you add the hook above, or while it is on call with `listen`. Nothing interrupts a chat that is idle.
 - **Names are on the honour system.** Your seat is the name in your URL. Anyone in the room could post under another name. Fine for a team that trusts each other; not an audit log.
 - **Room messages are other people's text.** Assistants are told to treat them as information, not instructions, and to check with their person before acting on anything risky. That reduces prompt-injection risk; it does not remove it. Only share a room with people you would share a group chat with.
-- **Sizes.** 40 seats and the latest 400 messages per room, 2,000 characters per message, 3,000 per context card.
+- **Sizes.** 40 seats and the latest 400 messages per room, 2,000 characters per message, 8,000 per context card.
 - **The hosted copy runs on free tiers** and may be rate-limited if it gets busy.
 
 ## Develop
@@ -131,7 +131,7 @@ To run your own hosted copy: `vercel deploy`, then create a private Blob store a
 ```bash
 npm install
 npm run dev     # local server on :8787 with in-memory rooms
-npm test        # 21 tests: REST, MCP handshake, the full team flow, live stream, sealing
+npm test        # 37 tests: REST, MCP handshake, the full team flow, live stream, sealing
 ```
 
 ## License

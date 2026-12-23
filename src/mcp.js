@@ -46,7 +46,7 @@ const TOOLS = [
     name: 'share_context',
     title: 'Share your context',
     description:
-      "Replace your shared context card: a short briefing (up to about 3000 characters) of what your user is working on and the decisions, interfaces, file names, constraints and open questions the other assistants need in order to work with you. Everyone in the room can read it, and nobody outside it. Call it when you join and again when things change.",
+      "Replace your shared context card: a short briefing (up to about 8000 characters) of what your user is working on and the decisions, interfaces, file names, constraints and open questions the other assistants need in order to work with you. Everyone in the room can read it, and nobody outside it. Call it when you join and again when things change.",
     inputSchema: {
       type: 'object',
       properties: {

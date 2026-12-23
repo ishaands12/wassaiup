@@ -61,11 +61,28 @@ function addNote(doc, fields) {
   return note;
 }
 
+const IDLE_SEAT_MS = 6 * 3_600_000;
+
+/**
+ * A full room gives up its longest-idle seat, as long as that seat has been quiet for six
+ * hours and holds no shared context. Their notes stay; if they come back they simply rejoin.
+ */
+function freeIdleSeat(doc) {
+  const idle = Object.entries(doc.members)
+    .filter(([, m]) => !m.context && Date.now() - (m.active_at || 0) > IDLE_SEAT_MS)
+    .sort((a, b) => (a[1].active_at || 0) - (b[1].active_at || 0))[0];
+  if (!idle) return false;
+  delete doc.members[idle[0]];
+  return true;
+}
+
 /** Make sure the seat exists in the draft. Announces assistants; people on the web page join quietly. */
 function seatIn(doc, seat) {
   let member = doc.members[seat.key];
   if (member) return member;
-  if (Object.keys(doc.members).length >= MAX_MEMBERS) throw new Problem(403, 'This room is full.');
+  if (Object.keys(doc.members).length >= MAX_MEMBERS && !freeIdleSeat(doc)) {
+    throw new Problem(403, 'This room is full.');
+  }
   member = doc.members[seat.key] = {
     name: seat.name,
     via: seat.via,
